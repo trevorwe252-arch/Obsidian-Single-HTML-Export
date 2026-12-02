@@ -105,6 +105,14 @@ const STRINGS = {
     docMermaidDialog: 'Diagram viewer',
     docMermaidHelp: 'Drag to pan, scroll or pinch to zoom, and double-click or double-tap to reset the view.',
     docOutline: 'Outline',
+    docResumeTitle: 'Resume reading?',
+    docResumeMessage: 'You have saved reading progress for this document.',
+    docResume: 'Resume',
+    docStartOver: 'Start over',
+    docProgressStorageErrorTitle: 'Reading progress storage error',
+    docProgressStorageError: 'Could not access saved reading progress. You can retry or continue reading.',
+    docRetry: 'Retry',
+    docCancel: 'Cancel',
     docExpandAll: 'Expand all sections',
     docCollapseAll: 'Collapse all sections',
     docCloseOutline: 'Close outline',
@@ -193,6 +201,14 @@ const STRINGS = {
     docMermaidDialog: '다이어그램 뷰어',
     docMermaidHelp: '드래그해 이동하고, 스크롤하거나 핀치해 확대·축소하세요. 더블클릭 또는 두 번 탭하면 처음 보기로 돌아갑니다.',
     docOutline: '목차',
+    docResumeTitle: '이어서 읽을까요?',
+    docResumeMessage: '이 문서의 읽던 위치가 저장되어 있습니다.',
+    docResume: '이어서 읽기',
+    docStartOver: '처음부터 읽기',
+    docProgressStorageErrorTitle: '읽던 위치 저장 오류',
+    docProgressStorageError: '읽던 위치에 접근하지 못했습니다. 다시 시도하거나 계속 읽을 수 있습니다.',
+    docRetry: '다시 시도',
+    docCancel: '취소',
     docExpandAll: '모든 항목 펼치기',
     docCollapseAll: '모든 항목 접기',
     docCloseOutline: '목차 닫기',
@@ -277,11 +293,13 @@ class ExportPreviewModal extends Modal {
     // 요소(replaced element)라 브라우저마다 계산이 갈린다.
     const frameWrap = el.createDiv({ cls: 'she-frame-wrap' });
     const frame = frameWrap.createEl('iframe', { cls: 'she-frame' });
-    // 우리가 만든 문서지만 sandbox 를 씌운다. 안 씌우면 문서의 테마 스크립트가 옵시디언 앱과
-    // 같은 저장소에 키를 쓴다. 스크립트는 허용하므로 토글·복사 버튼은 살아 있고 저장소 접근만
-    // 막힌다(문서 쪽이 try/catch 로 감싸 둬서 조용히 넘어간다).
+    // 우리가 만든 문서지만 sandbox 를 씌운다. 스크립트는 허용하고 같은 출처 접근은 막아 앱의
+    // 저장소를 보호한다. 미리보기 표식으로 문서 쪽에서도 저장 기능을 건너뛰며, sandbox 는
+    // 실수로 저장소 접근이 남아 있어도 앱 데이터에 닿지 않게 하는 마지막 경계다.
     frame.setAttribute('sandbox', 'allow-scripts');
-    frame.srcdoc = this.opts.fullHtml;
+    // The preview is intentionally opaque-origin. Mark its copy so page preferences and reading
+    // progress do not probe storage that the sandbox is designed to withhold.
+    frame.srcdoc = this.opts.fullHtml.replace('data-export-preview="false"', 'data-export-preview="true"');
 
     this.pathEl = el.createDiv({ cls: 'she-path' });
     this.pathEl.hide();
@@ -500,7 +518,7 @@ class SingleHtmlExportPlugin extends Plugin {
       const snippets = await this.collectSnippetCss(container, frontmatter);
 
       // 8. 전체 Standalone HTML 문서 조합
-      const fullHtml = this.generateFullHtmlDoc(documentTitle, container.innerHTML, frontmatter, snippets.css);
+      const fullHtml = this.generateFullHtmlDoc(documentTitle, container.innerHTML, frontmatter, snippets.css, this.createProgressDocumentId(file.path));
 
       // 9. 결과를 보여주고, 무엇을 할지는 그 화면에서 고른다(플랫폼별 분기는 팝업 안에서
       //    «할 수 있는가»를 물어 정한다 — 여기서 OS 로 갈라 두면 또 목록이 된다).
@@ -1557,10 +1575,23 @@ ${list} {
   // 산출물 조립 — 여기서 나온 문자열이 곧 내보낼 파일이다(외부 참조 0)
   // ───────────────────────────────────────────────────────────────────────────
 
+  /** Stable, non-reversible identifier so files with the same title do not share a progress entry. */
+  createProgressDocumentId(sourcePath) {
+    const value = String(sourcePath || '');
+    let first = 2166136261;
+    let second = 5381;
+    for (let i = 0; i < value.length; i++) {
+      const code = value.charCodeAt(i);
+      first = Math.imul(first ^ code, 16777619);
+      second = Math.imul(second ^ code, 2246822519);
+    }
+    return (first >>> 0).toString(36) + '-' + (second >>> 0).toString(36);
+  }
+
   /**
    * Standalone HTML 전체 문서 조립
    */
-  generateFullHtmlDoc(title, bodyContent, frontmatter = null, snippetCss = '') {
+  generateFullHtmlDoc(title, bodyContent, frontmatter = null, snippetCss = '', progressDocumentId = 'document') {
     // 시각 표기도 문서 언어를 따른다 — 본문이 영어인데 날짜만 「2026. 8. 23. 오전 11:12:36」로
     // 나오면 그 자리에서 만든 사람의 언어가 새어 나온다.
     const now = new Date().toLocaleString(currentLang() === 'ko' ? 'ko-KR' : 'en-US');
@@ -1581,7 +1612,7 @@ ${list} {
     const bodyClass = snippetCss ? 'markdown-body markdown-rendered' : 'markdown-body';
 
     return `<!DOCTYPE html>
-<html lang="${t('docLang')}" data-theme="light">
+<html lang="${t('docLang')}" data-theme="light" data-export-preview="false">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -1614,6 +1645,28 @@ ${this.getJellyStyles()}
     </main>
   </div>
 
+  <dialog class="reading-progress-prompt" id="reading-progress-prompt" aria-labelledby="reading-progress-title" aria-describedby="reading-progress-message">
+    <div class="reading-progress-content">
+      <h2 id="reading-progress-title">${t('docResumeTitle')}</h2>
+      <p id="reading-progress-message">${t('docResumeMessage')}</p>
+      <div class="reading-progress-actions">
+        <button class="reading-progress-button reading-progress-resume" id="reading-progress-resume" type="button">${t('docResume')}</button>
+        <button class="reading-progress-button" id="reading-progress-start-over" type="button">${t('docStartOver')}</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="reading-progress-prompt reading-progress-error" id="reading-progress-storage-error" aria-labelledby="reading-progress-storage-error-title" aria-describedby="reading-progress-storage-error-message">
+    <div class="reading-progress-content">
+      <h2 id="reading-progress-storage-error-title">${t('docProgressStorageErrorTitle')}</h2>
+      <p class="reading-progress-error-message" id="reading-progress-storage-error-message">${t('docProgressStorageError')}</p>
+      <div class="reading-progress-actions">
+        <button class="reading-progress-button reading-progress-resume" id="reading-progress-storage-retry" type="button">${t('docRetry')}</button>
+        <button class="reading-progress-button" id="reading-progress-storage-cancel" type="button">${t('docCancel')}</button>
+      </div>
+    </div>
+  </dialog>
+
   <div class="doc-floating-actions" role="group" aria-label="${t('docPageControls')}">
     <button class="jelly-theme-toggle" id="theme-toggle" type="button" aria-label="${t('docThemeToggle')}" title="${t('docToDark')}">${ICON_MOON}</button>
     <button class="jelly-theme-toggle outline-toggle" id="outline-toggle" type="button" aria-label="${t('docOutline')}" title="${t('docOutline')}" aria-controls="outline-sidebar" aria-expanded="false">${ICON_OUTLINE}</button>
@@ -1634,7 +1687,7 @@ ${this.getJellyStyles()}
   </aside>
 
   <script>
-${this.getClientScripts()}
+${this.getClientScripts(progressDocumentId)}
   </script>
 </body>
 </html>`;
@@ -1790,6 +1843,54 @@ ${this.getClientScripts()}
       border-radius: calc(var(--jelly-radius-md) + 3px);
       box-shadow: var(--jelly-shadow-md);
     }
+
+    .reading-progress-prompt {
+      position: fixed;
+      inset: 0;
+      margin: auto;
+      width: min(420px, calc(100vw - 32px));
+      max-width: none;
+      max-height: calc(100vh - 32px);
+      padding: 0;
+      overflow: auto;
+      color: var(--jelly-text-default);
+      background: var(--jelly-bg-card);
+      border: 1px solid var(--jelly-border-default);
+      border-top: 4px solid var(--jelly-accent-default);
+      border-radius: var(--jelly-radius-lg);
+      box-shadow: var(--jelly-shadow-card);
+    }
+
+    .reading-progress-prompt::backdrop {
+      background: rgba(15, 23, 42, 0.34);
+      -webkit-backdrop-filter: blur(7px);
+      backdrop-filter: blur(7px);
+    }
+    .reading-progress-content { padding: 26px; }
+    .reading-progress-content h2 { margin: 0 0 9px; font-size: 1.18rem; font-weight: 750; line-height: 1.35; }
+    .reading-progress-content p { margin: 0; color: var(--jelly-text-muted); font-size: 0.94rem; line-height: 1.6; }
+    .reading-progress-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+    .reading-progress-button {
+      min-height: 38px;
+      padding: 7px 12px;
+      color: var(--jelly-text-default);
+      background: var(--jelly-bg-subtle);
+      border: 1px solid var(--jelly-border-default);
+      border-radius: var(--jelly-radius-sm);
+      font: inherit;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    .reading-progress-button:focus-visible { outline: 3px solid var(--jelly-accent-border); outline-offset: 2px; }
+    .reading-progress-resume { color: #fff; background: var(--jelly-accent-default); border-color: var(--jelly-accent-default); }
+    .reading-progress-resume:hover { filter: brightness(0.95); }
+    .reading-progress-button:not(.reading-progress-resume):hover { background: var(--jelly-bg-muted); }
+    .reading-progress-error { border-top-color: #dc2626; }
+    .reading-progress-error .reading-progress-content h2,
+    .reading-progress-error-message { color: #b91c1c !important; }
+    [data-theme="dark"] .reading-progress-error { border-top-color: #f87171; }
+    [data-theme="dark"] .reading-progress-error .reading-progress-content h2,
+    [data-theme="dark"] .reading-progress-error-message { color: #fca5a5 !important; }
 
     h1.doc-title {
       font-size: 1.8rem;
@@ -2646,6 +2747,7 @@ ${this.getClientScripts()}
     @media print {
       body { background: #fff !important; padding: 0; }
       .jelly-container { box-shadow: none; border: none; padding: 0; max-width: 100%; }
+      .reading-progress-prompt, .reading-progress-error { display: none !important; }
       .jelly-theme-toggle, .copy-code-button, .outline-sidebar, .outline-backdrop, .doc-floating-actions,
       .mermaid-view-button, .diagram-viewer { display: none !important; }
       /* 종이는 스크롤이 없다 — 스크롤 상자를 그대로 두면 넘치는 열이 **잘린 채 인쇄된다.**
@@ -2665,7 +2767,7 @@ ${this.getClientScripts()}
    * 코드나 셀렉터를 인용할 때 백틱 대신 그냥 쓰거나 «» 를 쓴다. `${}` 도 같은 이유로
    * 의도한 보간이 아니면 쓰지 않는다. `getJellyStyles()` 도 같은 제약이다.
    */
-  getClientScripts() {
+  getClientScripts(progressDocumentId = 'document') {
     return `    (function() {
       // 0. «JS 가 돈다»는 표시부터 남긴다 — 이 클래스가 붙어야 테마 토글과 복사 버튼이 보인다.
       // JS 를 안 돌리는 뷰어에서는 붙지 않으므로 눌러도 소용없는 버튼이 애초에 안 뜬다.
@@ -2675,6 +2777,7 @@ ${this.getClientScripts()}
       // 1. 테마 토글 핸들러
       const toggleBtn = document.getElementById('theme-toggle');
       const root = document.documentElement;
+      const isExportPreview = root.getAttribute('data-export-preview') === 'true';
 
       const ICON_SUN = '${ICON_SUN}';
       const ICON_MOON = '${ICON_MOON}';
@@ -2688,16 +2791,16 @@ ${this.getClientScripts()}
 
       function setTheme(theme) {
         root.setAttribute('data-theme', theme);
-        try {
-          localStorage.setItem('single-html-theme', theme);
-        } catch (e) {}
+        if (!isExportPreview) {
+          try { localStorage.setItem('single-html-theme', theme); } catch (e) {}
+        }
         updateToggleText(theme);
       }
 
       let savedTheme = 'light';
-      try {
-        savedTheme = localStorage.getItem('single-html-theme') || 'light';
-      } catch (e) {}
+      if (!isExportPreview) {
+        try { savedTheme = localStorage.getItem('single-html-theme') || 'light'; } catch (e) {}
+      }
 
       setTheme(savedTheme);
 
@@ -2705,6 +2808,165 @@ ${this.getClientScripts()}
         toggleBtn.addEventListener('click', function() {
           const current = root.getAttribute('data-theme') || 'light';
           setTheme(current === 'dark' ? 'light' : 'dark');
+        });
+      }
+
+      // 1.25. Save reading progress in this browser, namespaced to the source note.
+      // file:// storage can be unavailable or browser-specific, so every access is guarded.
+      if (!isExportPreview) {
+        const progressKey = 'single-html-progress-${progressDocumentId}';
+        const progressPrompt = document.getElementById('reading-progress-prompt');
+        const resumeProgressButton = document.getElementById('reading-progress-resume');
+        const startOverButton = document.getElementById('reading-progress-start-over');
+        const progressStorageError = document.getElementById('reading-progress-storage-error');
+        const progressStorageRetryButton = document.getElementById('reading-progress-storage-retry');
+        const progressStorageCancelButton = document.getElementById('reading-progress-storage-cancel');
+        let savedPosition = null;
+        let pendingStorageRetry = null;
+        let pendingStorageCancel = null;
+        let progressSaveTimer = null;
+        let readingPositionTrackingEnabled = false;
+
+        function closeProgressStorageError() {
+          pendingStorageRetry = null;
+          pendingStorageCancel = null;
+          if (progressStorageError && progressStorageError.open) progressStorageError.close();
+        }
+
+        function showProgressStorageError(retry, cancel) {
+          pendingStorageRetry = retry;
+          pendingStorageCancel = cancel;
+          if (!progressStorageError || typeof progressStorageError.showModal !== 'function') {
+            const onCancel = pendingStorageCancel;
+            closeProgressStorageError();
+            if (onCancel) onCancel();
+            return;
+          }
+          if (progressStorageError.open) return;
+          try {
+            progressStorageError.showModal();
+            progressStorageRetryButton.focus();
+          } catch (e) {
+            const onCancel = pendingStorageCancel;
+            closeProgressStorageError();
+            if (onCancel) onCancel();
+          }
+        }
+
+        function runProgressStorageOperation(operation, onSuccess, onCancel) {
+          function attempt() {
+            let result;
+            try {
+              result = operation();
+            } catch (e) {
+              showProgressStorageError(attempt, onCancel);
+              return;
+            }
+            closeProgressStorageError();
+            if (onSuccess) onSuccess(result);
+          }
+          attempt();
+        }
+
+        progressStorageRetryButton.addEventListener('click', function() {
+          if (pendingStorageRetry) pendingStorageRetry();
+        });
+        progressStorageCancelButton.addEventListener('click', function() {
+          const onCancel = pendingStorageCancel;
+          closeProgressStorageError();
+          if (onCancel) onCancel();
+        });
+        progressStorageError.addEventListener('cancel', function(event) {
+          event.preventDefault();
+          const onCancel = pendingStorageCancel;
+          closeProgressStorageError();
+          if (onCancel) onCancel();
+        });
+
+        function readingPosition() {
+          return Math.max(0, Math.round(window.scrollY || root.scrollTop || document.body.scrollTop || 0));
+        }
+
+        function saveReadingPosition(showError) {
+          const position = readingPosition();
+          const operation = function() {
+            if (position <= 24) localStorage.removeItem(progressKey);
+            else localStorage.setItem(progressKey, String(position));
+          };
+          if (showError === false) {
+            try { operation(); } catch (e) {}
+            return;
+          }
+          runProgressStorageOperation(operation, null, function() {});
+        }
+
+        function scheduleReadingPositionSave() {
+          if (progressSaveTimer !== null) window.clearTimeout(progressSaveTimer);
+          progressSaveTimer = window.setTimeout(function() {
+            progressSaveTimer = null;
+            saveReadingPosition(true);
+          }, 300);
+        }
+
+        function enableReadingPositionSave() {
+          if (readingPositionTrackingEnabled) return;
+          readingPositionTrackingEnabled = true;
+          window.addEventListener('scroll', scheduleReadingPositionSave, { passive: true });
+          window.addEventListener('pagehide', function() {
+            if (progressSaveTimer !== null) window.clearTimeout(progressSaveTimer);
+            progressSaveTimer = null;
+            saveReadingPosition(false);
+          });
+        }
+
+        function continueFromTop() {
+          if (progressPrompt && progressPrompt.open) progressPrompt.close();
+          enableReadingPositionSave();
+        }
+
+        function startReadingFromTop() {
+          runProgressStorageOperation(function() {
+            localStorage.removeItem(progressKey);
+          }, continueFromTop, continueFromTop);
+        }
+
+        function continueAfterProgressLoad(rawPosition) {
+          const parsedPosition = Number(rawPosition);
+          savedPosition = rawPosition !== null && Number.isFinite(parsedPosition) && parsedPosition > 24
+            ? parsedPosition
+            : null;
+
+          if (savedPosition !== null && progressPrompt && typeof progressPrompt.showModal === 'function') {
+            resumeProgressButton.addEventListener('click', function() {
+              if (progressPrompt.open) progressPrompt.close();
+              const maxPosition = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+              const targetPosition = Math.min(savedPosition, maxPosition);
+              window.requestAnimationFrame(function() {
+                window.scrollTo(0, targetPosition);
+                enableReadingPositionSave();
+              });
+            });
+            startOverButton.addEventListener('click', startReadingFromTop);
+            progressPrompt.addEventListener('cancel', function(event) {
+              event.preventDefault();
+              startReadingFromTop();
+            });
+            try {
+              progressPrompt.showModal();
+              resumeProgressButton.focus();
+            } catch (e) {
+              enableReadingPositionSave();
+            }
+          } else {
+            enableReadingPositionSave();
+          }
+        }
+
+        runProgressStorageOperation(function() {
+          return localStorage.getItem(progressKey);
+        }, continueAfterProgressLoad, function() {
+          savedPosition = null;
+          enableReadingPositionSave();
         });
       }
 

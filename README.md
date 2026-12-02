@@ -15,6 +15,7 @@ Works on **desktop and mobile**, including a native share sheet on iOS.
 - **Everything in one file** — images are embedded as data URIs, Mermaid diagrams are pre-rendered to static SVG, syntax highlighting is bundled as CSS. The file opens offline, forever.
 - **Preview before you export** — running the command opens a preview popup first. Nothing is written to disk until you choose an action; close the popup and nothing is left behind.
 - **Light / dark theme toggle** built into the exported page.
+- **Resume reading** — the exported page saves your scroll position in browser storage and asks whether to resume when reopened. If progress storage fails, a Retry / Cancel prompt lets readers try again or continue reading. This works best when reopening the same file in the same browser profile; `file://` storage behavior varies by browser and may be unavailable.
 - **Responsive full-width layout** adapts to narrow phones and wide screens without a fixed content width cap.
 - **Collapsible document outline** opens from the page header, follows all note headings, supports expand/collapse all, and scrolls to briefly highlighted headings.
 - **Interactive Mermaid diagrams** open in an offline viewer with wheel, drag, and pinch navigation; double-click or double-tap resets the view.
@@ -64,7 +65,7 @@ The community directory scan flags the capabilities below. Here is what each one
 |---|---|
 | **Filesystem outside the vault** | Only on desktop, and only after you pick a location in the save dialog — the file you asked for is written with Node's `fs`. Obsidian has no API for writing outside the vault. On Android the same role is played by the Capacitor `Filesystem` bridge, writing to `Download/Obsidian HTML/`. |
 | **Clipboard** | Write only, never read. The saved path is copied so you can paste it into a file manager, and the diagnostics command copies its report. |
-| **Local storage** | The plugin stores nothing. It reads the app's own language setting as a fallback when the locale isn't otherwise available. The exported page uses `localStorage` for its own theme toggle, but that runs in the exported file — not inside Obsidian. |
+| **Local storage** | The plugin stores nothing. It reads the app's own language setting as a fallback when the locale isn't otherwise available. The exported page uses `localStorage` for its theme and reading progress, but that runs in the exported file — not inside Obsidian. Browser behavior for local `file://` pages varies, so progress may not persist in every browser or after moving the file. |
 | **Reading your CSS snippets** | Read only, at export time, from `<vault>/.obsidian/snippets/`. Only snippets you have enabled are considered, and only the ones whose selectors match the note being exported are copied into that file. `@import` rules and non-`data:` `url()` references are stripped so the result stays self-contained. Nothing is written back, and no other part of your config is read. |
 
 Nothing is sent anywhere: the plugin makes no network requests, and an exported file has no external references.
